@@ -97,13 +97,18 @@ def _infer_status(report: Dict[str, Any], fail_key: str = "FAIL", pass_key: str 
     if not isinstance(summary, dict) or not summary:
         return None
     unresolved = ("ERROR", "SKIP", "XFAIL", "NOT_TESTED", "INDETERMINATE",
-                  "NOT_IMPLEMENTED", "UNKNOWN", "UNAVAILABLE", "REASSESS_REQUIRED", "INVALID")
+                  "NOT_IMPLEMENTED", "UNKNOWN", "UNAVAILABLE", "REASSESS_REQUIRED",
+                  "INVALID", "TIMEOUT", "WARN")
     # Do not coerce fractional, textual or boolean evidence into a verdict.
     counts = {key: summary.get(key, 0) for key in (fail_key, pass_key, *unresolved)}
     if any(type(value) is not int or value < 0 for value in counts.values()):
         return "partial"
     exit_status = summary.get("exit_status", 0)
     if type(exit_status) is not int:
+        return "partial"
+    metadata = {"exit_status", "coverage_index", "evidence_completeness",
+                "posture_score", "control_satisfaction"}
+    if set(summary) - {fail_key, pass_key, *unresolved} - metadata:
         return "partial"
     if counts[fail_key] > 0:
         return "fail"
