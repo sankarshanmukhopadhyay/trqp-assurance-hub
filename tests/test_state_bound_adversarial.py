@@ -241,3 +241,17 @@ def test_manifest_inference_rejects_fractional_and_coercible_evidence():
         with pytest.raises(SystemExit, match="cannot override"):
             generator._assert_no_positive_override("pass", "partial", "overall_status")
 
+
+def test_manifest_inference_cannot_ignore_unknown_or_warning_outcome_categories():
+    import importlib.util
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("manifest_generator_categories", root / "tools/generate-manifest.py")
+    generator = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(generator)
+    for category in ("WARN", "TIMEOUT", "UNSUPPORTED_STATUS"):
+        summary = {"PASS": 1, category: 1}
+        assert generator._infer_status({"summary": summary}) == "partial"
+        with pytest.raises(SystemExit, match="cannot override"):
+            generator._assert_no_positive_override("pass", "partial", "overall_status")
