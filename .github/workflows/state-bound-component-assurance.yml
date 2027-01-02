@@ -113,6 +113,7 @@ jobs:
           python -m pytest -q \
             tests/test_cross_stack_negative_cases.py \
             tests/test_state_bound_manifest.py \
+            tests/test_state_bound_adversarial.py \
             tests/test_cts_determinism.py
 
       - name: Upload evidence
