@@ -105,6 +105,17 @@ def test_state_bound_cli_does_not_publish_pass_for_mixed_operational_evidence(tm
     assert manifest["producer_results"]["cts"] == "indeterminate"
     assert manifest["producer_results"]["tspp"] == "pass"
 
+    # A fractional positive count formerly truncated to the observed detail
+    # count and could reach the consumer decision as PASS.
+    cts["summary"] = {"PASS": 2.9, "FAIL": 0}
+    cts["results"] = [{"result": "PASS"}, {"result": "PASS"}]
+    cp.write_text(json.dumps(cts), encoding="utf-8")
+    assert state_bound.main() == 0
+    refreshed = json.loads((out / "assurance-decision.json").read_text(encoding="utf-8"))
+    assert refreshed["outcome"] == "indeterminate"
+    refreshed_manifest = json.loads((out / "state-bound-assurance-manifest.json").read_text(encoding="utf-8"))
+    assert refreshed_manifest["producer_results"]["cts"] == "indeterminate"
+
 
 def test_nonzero_producer_exit_never_becomes_pass():
     assert producer_status({"summary": {"PASS": 1, "FAIL": 0, "exit_status": 2}}) == "indeterminate"
@@ -203,3 +214,44 @@ def test_policy_digest_tampering_is_rejected(tmp_path):
         "id": "cts-p", "version": "1.0", "sha256": "b"*64}}
     with pytest.raises(SystemExit, match="policy digest mismatch"):
         verify_replay_source_and_policy({"target_id": "service-1"}, snapshot, doc, source, policy)
+
+@pytest.mark.parametrize("field,value", [
+    ("PASS", 1.9), ("PASS", True), ("PASS", "1"), ("PASS", None),
+    ("FAIL", 0.9), ("ERROR", 0.9), ("NOT_TESTED", 0.9),
+    ("exit_status", 0.9), ("exit_status", "0"), ("exit_status", False),
+])
+def test_noninteger_summary_or_exit_cannot_become_state_bound_pass(field, value):
+    summary = {"PASS": 1, "FAIL": 0, field: value}
+    report = {"summary": summary, "results": [{"result": "PASS"}]}
+    assert producer_status(report, require_details=True) == "indeterminate"
+
+
+def test_manifest_inference_rejects_fractional_and_coercible_evidence():
+    import importlib.util
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("manifest_generator_noninteger", root / "tools/generate-manifest.py")
+    generator = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(generator)
+    for field, value in [("PASS", 1.9), ("FAIL", 0.9), ("ERROR", 0.9),
+                         ("exit_status", 0.9), ("PASS", "1"), ("PASS", True)]:
+        summary = {"PASS": 1, "FAIL": 0, field: value}
+        assert generator._infer_status({"summary": summary}) == "partial"
+        with pytest.raises(SystemExit, match="cannot override"):
+            generator._assert_no_positive_override("pass", "partial", "overall_status")
+
+
+def test_manifest_inference_cannot_ignore_unknown_or_warning_outcome_categories():
+    import importlib.util
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("manifest_generator_categories", root / "tools/generate-manifest.py")
+    generator = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(generator)
+    for category in ("WARN", "TIMEOUT", "UNSUPPORTED_STATUS"):
+        summary = {"PASS": 1, category: 1}
+        assert generator._infer_status({"summary": summary}) == "partial"
+        with pytest.raises(SystemExit, match="cannot override"):
+            generator._assert_no_positive_override("pass", "partial", "overall_status")

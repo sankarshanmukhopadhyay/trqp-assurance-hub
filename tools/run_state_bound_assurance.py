@@ -33,11 +33,10 @@ def producer_status(report: dict, *, require_details: bool = False) -> str:
     known = ("PASS", "FAIL", "ERROR", "SKIP", "XFAIL", "NOT_APPLICABLE", "NOT_TESTED",
              "INDETERMINATE", "NOT_IMPLEMENTED", "UNKNOWN", "UNAVAILABLE",
              "REASSESS_REQUIRED", "INVALID", "TIMEOUT", "WARN")
-    try:
-        counts = {key: int(summary.get(key, 0)) for key in known}
-    except (ValueError, TypeError, OverflowError):
-        return "indeterminate"
-    if any(value < 0 for value in counts.values()):
+    # Producer counts are evidence, not quantities to round or coerce.
+    # int(1.9) == 1 and int(True) == 1 would otherwise manufacture PASS.
+    counts = {key: summary.get(key, 0) for key in known}
+    if any(type(value) is not int or value < 0 for value in counts.values()):
         return "indeterminate"
     metrics = {"exit_status", "coverage_index", "evidence_completeness",
                "posture_score", "control_satisfaction"}
@@ -61,10 +60,8 @@ def producer_status(report: dict, *, require_details: bool = False) -> str:
         return "fail"
     if any(counts[key] > 0 for key in known if key not in ("PASS", "FAIL", "NOT_APPLICABLE")):
         return "indeterminate"
-    try:
-        if int(summary.get("exit_status", 0) or 0) != 0:
-            return "indeterminate"
-    except (ValueError, TypeError, OverflowError):
+    exit_status = summary.get("exit_status", 0)
+    if type(exit_status) is not int or exit_status != 0:
         return "indeterminate"
     return "pass" if counts["PASS"] > 0 else "indeterminate"
 
